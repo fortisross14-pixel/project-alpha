@@ -17,8 +17,10 @@ if (cmd === 'unlock') {
 } else if (cmd === 'build') {
   const s = f => fs.readFileSync(at('src', f), 'utf8'), b64 = f => fs.readFileSync(at('src', f)).toString('base64');
   const face = (n, f) => `@font-face{font-family:"${n}";src:url(data:font/woff2;base64,${b64(f)}) format("woff2");font-weight:100 900;font-display:block}`;
-  const js = `(()=>{${['data-men', 'data-bank', 'engine', 'ring', 'portrait', 'audio', 'store', 'main'].map(f => s(f + '.js')).join('\n')}\n})();`;
-  new Function(js); // syntax check before anything is written
+  // esbuild and three are build-time tools only: npm i --no-save three esbuild
+  const { build } = await import('esbuild');
+  const out = await build({ entryPoints: [at('src/main.js')], bundle: true, minify: true, write: false, format: 'iife', target: 'es2022', logLevel: 'error', charset: 'utf8', legalComments: 'none', nodePaths: [at('node_modules')] });
+  const js = `window.__bin="${gzipSync(fs.readFileSync(at('src/bodies.bin')), { level: 9 }).toString('base64')}";${out.outputFiles[0].text}`;
   const css = face('Big Shoulders Display Variable', 'fonts/disp.woff2') + face('Libre Franklin Variable', 'fonts/body.woff2') + s('style.css');
   // The salt stays the same between builds, so devices that remember the key keep working.
   const old = fs.existsSync(at('game.enc')) ? fs.readFileSync(at('game.enc')) : null; let salt = wc.getRandomValues(new Uint8Array(16));
