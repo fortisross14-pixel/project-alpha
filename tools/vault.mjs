@@ -19,7 +19,10 @@ if (cmd === 'unlock') {
   const face = (n, f) => `@font-face{font-family:"${n}";src:url(data:font/woff2;base64,${b64(f)}) format("woff2");font-weight:100 900;font-display:block}`;
   // esbuild and three are build-time tools only: npm i --no-save three esbuild
   const { build } = await import('esbuild');
-  const out = await build({ entryPoints: [at('src/main.js')], bundle: true, minify: true, write: false, format: 'iife', target: 'es2022', logLevel: 'error', charset: 'utf8', legalComments: 'none', nodePaths: [at('node_modules')] });
+  // The version goes up by one with every publish.
+  const { execSync } = await import('child_process'), ver = { n: +execSync('git rev-list --count HEAD', { cwd: at('.') }) + 1, d: new Date().toISOString().slice(0, 10) };
+  fs.writeFileSync(at('index.html'), fs.readFileSync(at('index.html'), 'utf8').replace(/<meta name="version"[^>]*>/, '').replace('<title>', `<meta name="version" content="${ver.n}"><title>`));
+  const out = await build({ entryPoints: [at('src/main.js')], bundle: true, minify: true, write: false, format: 'iife', target: 'es2022', logLevel: 'error', charset: 'utf8', legalComments: 'none', define: { __VER__: JSON.stringify(ver) }, nodePaths: [at('node_modules')] });
   const js = `window.__bin="${gzipSync(fs.readFileSync(at('src/bodies.bin')), { level: 9 }).toString('base64')}";${out.outputFiles[0].text}`;
   const css = face('Big Shoulders Display Variable', 'fonts/disp.woff2') + face('Libre Franklin Variable', 'fonts/body.woff2') + s('style.css');
   // The salt stays the same between builds, so devices that remember the key keep working.
