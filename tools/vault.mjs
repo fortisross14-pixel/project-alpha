@@ -1,6 +1,6 @@
 // Everything private in this repo is encrypted with one password (AES-256-GCM, PBKDF2).
 //   ALPHA_PASS='…' node tools/vault.mjs unlock   restores src/ from vault/source.enc
-//   ALPHA_PASS='…' node tools/vault.mjs build    writes game.enc and vault/source.enc from src/
+//   ALPHA_PASS='…' node tools/vault.mjs build    writes game.enc, models.enc and vault/source.enc from src/
 import fs from 'fs'; import path from 'path'; import { webcrypto as wc } from 'crypto'; import { gzipSync, gunzipSync } from 'zlib';
 const root = path.resolve(import.meta.dirname, '..'), at = (...p) => path.join(root, ...p), ITER = 1000000;
 const pass = process.env.ALPHA_PASS; if (!pass) { console.error('Set ALPHA_PASS. Ask the owner for the password.'); process.exit(1); }
@@ -23,7 +23,11 @@ if (cmd === 'unlock') {
   const { execSync } = await import('child_process'), ver = { n: +execSync('git rev-list --count HEAD', { cwd: at('.') }) + 1, d: new Date().toISOString().slice(0, 10) };
   fs.writeFileSync(at('index.html'), fs.readFileSync(at('index.html'), 'utf8').replace(/<meta name="version"[^>]*>/, '').replace('<title>', `<meta name="version" content="${ver.n}"><title>`));
   const out = await build({ entryPoints: [at('src/main.js')], bundle: true, minify: true, write: false, format: 'iife', target: 'es2022', logLevel: 'error', charset: 'utf8', legalComments: 'none', define: { __VER__: JSON.stringify(ver) }, nodePaths: [at('node_modules')] });
-  const js = `window.__bin="${gzipSync(fs.readFileSync(at('src/bodies.bin')), { level: 9 }).toString('base64')}";window.__models="${fs.readFileSync(at('src/models.bin')).toString('base64')}";${out.outputFiles[0].text}`;
+  // The 3D models go in a file of their own, with a key made from their contents. It only changes when they do, so devices can keep it.
+  const raw = fs.readFileSync(at('src/models.bin')), { createHash } = await import('crypto'), h = t => createHash('sha256').update(t).update(raw).digest(), mk = h('key'), miv = h('iv').subarray(0, 12);
+  const box = Buffer.from(await wc.subtle.encrypt({ name: 'AES-GCM', iv: miv }, await wc.subtle.importKey('raw', mk, 'AES-GCM', false, ['encrypt']), gzipSync(raw, { level: 9 }))), mod = { k: mk.toString('base64'), i: miv.toString('base64'), n: box.length, v: createHash('sha256').update(box).digest('hex').slice(0, 12) };
+  fs.writeFileSync(at('models.enc'), box);
+  const js = `window.__bin="${gzipSync(fs.readFileSync(at('src/bodies.bin')), { level: 9 }).toString('base64')}";window.__models=${JSON.stringify(mod)};${out.outputFiles[0].text}`;
   const css = face('Big Shoulders Display Variable', 'fonts/disp.woff2') + face('Libre Franklin Variable', 'fonts/body.woff2') + s('style.css');
   // The salt stays the same between builds, so devices that remember the key keep working.
   const old = fs.existsSync(at('game.enc')) ? fs.readFileSync(at('game.enc')) : null; let salt = wc.getRandomValues(new Uint8Array(16));
@@ -32,5 +36,5 @@ if (cmd === 'unlock') {
   fs.mkdirSync(at('vault'), { recursive: true });
   fs.writeFileSync(at('game.enc'), await seal(Buffer.from(JSON.stringify({ js, css }))));
   fs.writeFileSync(at('vault/source.enc'), await seal(gzipSync(JSON.stringify(Object.fromEntries(files(at('src')).map(f => [path.relative(at('src'), f), fs.readFileSync(f).toString('base64')]))))));
-  console.log('Built game.enc', (fs.statSync(at('game.enc')).size / 1024 | 0) + ' KB');
+  console.log('Built game.enc', (fs.statSync(at('game.enc')).size / 1024 | 0) + ' KB, models.enc', (fs.statSync(at('models.enc')).size / 1024 | 0) + ' KB');
 } else console.log('Use: unlock | build');
